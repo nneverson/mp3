@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apple Music Library Exporter</title>
+    <script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2em;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 1.1em;
+        }
+
+        .status {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-weight: 500;
+        }
+
+        .status.info {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+
+        .status.success {
+            background: #e8f5e9;
+            color: #388e3c;
+        }
+
+        .status.error {
+            background: #ffebee;
+            color: #d32f2f;
+        }
+
+        .status.warning {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+
+        button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 14px 28px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+
+        button:hover:not(:disabled) {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .song-list {
+            max-height: 400px;
+            overflow-y: auto;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            margin-top: 20px;
+            background: #fafafa;
+        }
+
+        .song-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .song-item:last-child {
+            border-bottom: none;
+        }
+
+        .song-title {
+            font-weight: 600;
+            color: #333;
+        }
+
+        .song-artist {
+            color: #666;
+            font-size: 0.9em;
+            margin-top: 4px;
+        }
+
+        .song-album {
+            color: #999;
+            font-size: 0.85em;
+            margin-top: 2px;
+        }
+
+        .progress {
+            margin-top: 15px;
+            font-weight: 500;
+            color: #667eea;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .setup-instructions {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .setup-instructions h3 {
+            color: #856404;
+            margin-bottom: 10px;
+        }
+
+        .setup-instructions ol {
+            margin-left: 20px;
+            color: #856404;
+        }
+
+        .setup-instructions li {
+            margin-bottom: 8px;
+        }
+
+        .setup-instructions code {
+            background: #fff;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎵 Apple Music Library Exporter</h1>
+        <p class="subtitle">Export your Apple Music library to JSON and prepare for YouTube download</p>
+
+        <div style="margin-bottom: 20px;">
+            <a href="/download" style="color: #667eea; text-decoration: none; font-weight: 600;">
+                📥 Go to YouTube Downloader →
+            </a>
+        </div>
+
+        <div id="setup-notice" class="setup-instructions">
+            <h3>⚠️ Setup Required</h3>
+            <p>To use this app, you need to configure your Apple Music Developer Token. Follow these steps:</p>
+            <ol>
+                <li>Go to <a href="https://developer.apple.com/account" target="_blank">Apple Developer</a> and sign in</li>
+                <li>Create a MusicKit identifier and key</li>
+                <li>Download your <code>.p8</code> private key file</li>
+                <li>Update the <code>.env</code> file with your credentials</li>
+                <li>See <code>SETUP.md</code> for detailed instructions</li>
+            </ol>
+            <button onclick="dismissSetup()">I've configured my credentials</button>
+        </div>
+
+        <div id="status" class="status info">
+            Ready to connect to Apple Music
+        </div>
+
+        <div id="controls">
+            <button id="auth-btn" onclick="authenticate()">
+                🔐 Connect to Apple Music
+            </button>
+            <button id="fetch-btn" onclick="fetchLibrary()" disabled>
+                📚 Fetch My Library
+            </button>
+            <button id="export-btn" onclick="exportToJSON()" disabled>
+                💾 Export to JSON
+            </button>
+        </div>
+
+        <div id="progress" class="progress hidden"></div>
+        <div id="song-list" class="song-list hidden"></div>
+    </div>
+
+    <script>
+        let musicKitInstance = null;
+        let libraryData = [];
+
+        // Initialize MusicKit when page loads
+        async function initializeMusicKit() {
+            try {
+                console.log('Initializing MusicKit...');
+
+                // Wait for MusicKit to be available
+                if (typeof MusicKit === 'undefined') {
+                    console.error('MusicKit library not loaded');
+                    updateStatus('error', 'MusicKit library failed to load. Please refresh the page.');
+                    return;
+                }
+
+                await MusicKit.configure({
+                    developerToken: 'eyJhbGciOiJFUzI1NiIsImtpZCI6IjRCUDU4WlA4RlUiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiI2VzZBQzc0SE41IiwiaWF0IjoxNzY3NTcwMzU3LCJleHAiOjE3ODMxMTg3NTd9.xCYA-dSiSRar3qkNALXH8faxhc_KgIgQHQNKRKbR7ti5vN-gcRFnj9IAYejx-jPYp01jXzW64G2_t_F-27NmfA',
+                    app: {
+                        name: 'Apple Music Library Exporter',
+                        build: '1.0.0'
+                    }
+                });
+
+                musicKitInstance = MusicKit.getInstance();
+                console.log('MusicKit initialized successfully', musicKitInstance);
+                updateStatus('info', 'Ready to connect to Apple Music');
+            } catch (error) {
+                console.error('MusicKit initialization error:', error);
+                updateStatus('error', 'Failed to initialize MusicKit: ' + error.message);
+            }
+        }
+
+        // Try to initialize when MusicKit loads
+        document.addEventListener('musickitloaded', function() {
+            console.log('MusicKit library loaded');
+            initializeMusicKit();
+        });
+
+        // Fallback: Also try after page loads
+        window.addEventListener('load', function() {
+            setTimeout(function() {
+                if (!musicKitInstance && typeof MusicKit !== 'undefined') {
+                    console.log('Fallback initialization');
+                    initializeMusicKit();
+                }
+            }, 1000);
+        });
+
+        function dismissSetup() {
+            document.getElementById('setup-notice').style.display = 'none';
+        }
+
+        async function authenticate() {
+            updateStatus('info', 'Connecting to Apple Music...');
+
+            try {
+                // Check if MusicKit is initialized
+                if (!musicKitInstance) {
+                    console.log('MusicKit not initialized, attempting to initialize...');
+                    await initializeMusicKit();
+
+                    // Check again after initialization attempt
+                    if (!musicKitInstance) {
+                        throw new Error('MusicKit failed to initialize. Please check the browser console for details.');
+                    }
+                }
+
+                await musicKitInstance.authorize();
+                updateStatus('success', 'Connected to Apple Music!');
+                document.getElementById('fetch-btn').disabled = false;
+            } catch (error) {
+                updateStatus('error', 'Authentication failed: ' + error.message);
+                console.error('Authentication error:', error);
+            }
+        }
+
+        async function fetchLibrary() {
+            updateStatus('info', 'Fetching your library...');
+            document.getElementById('fetch-btn').disabled = true;
+            document.getElementById('progress').classList.remove('hidden');
+            libraryData = [];
+
+            try {
+                let offset = 0;
+                const limit = 100;
+                let hasMore = true;
+
+                while (hasMore) {
+                    const response = await musicKitInstance.api.music(
+                        `/v1/me/library/songs?limit=${limit}&offset=${offset}`
+                    );
+
+                    if (response.data && response.data.data) {
+                        const songs = response.data.data;
+
+                        songs.forEach(song => {
+                            libraryData.push({
+                                title: song.attributes.name,
+                                artist: song.attributes.artistName,
+                                album: song.attributes.albumName,
+                                duration: song.attributes.durationInMillis,
+                                genre: song.attributes.genreNames ? song.attributes.genreNames.join(', ') : '',
+                                releaseDate: song.attributes.releaseDate
+                            });
+                        });
+
+                        offset += songs.length;
+                        updateProgress(`Fetched ${libraryData.length} songs...`);
+
+                        hasMore = songs.length > 0;
+                    } else {
+                        hasMore = false;
+                    }
+                }
+
+                updateStatus('success', `✅ Fetched ${libraryData.length} songs from your library!`);
+                document.getElementById('export-btn').disabled = false;
+                displaySongs();
+
+            } catch (error) {
+                updateStatus('error', 'Failed to fetch library: ' + error.message);
+                console.error(error);
+                document.getElementById('fetch-btn').disabled = false;
+            }
+
+            document.getElementById('progress').classList.add('hidden');
+        }
+
+        function displaySongs() {
+            const listDiv = document.getElementById('song-list');
+            listDiv.classList.remove('hidden');
+            listDiv.innerHTML = '';
+
+            libraryData.slice(0, 50).forEach(song => {
+                const item = document.createElement('div');
+                item.className = 'song-item';
+                item.innerHTML = `
+                    <div class="song-title">${song.title}</div>
+                    <div class="song-artist">${song.artist}</div>
+                    <div class="song-album">${song.album}</div>
+                `;
+                listDiv.appendChild(item);
+            });
+
+            if (libraryData.length > 50) {
+                const more = document.createElement('div');
+                more.className = 'song-item';
+                more.innerHTML = `<div class="song-title">... and ${libraryData.length - 50} more songs</div>`;
+                listDiv.appendChild(more);
+            }
+        }
+
+        async function exportToJSON() {
+            updateStatus('info', 'Saving to JSON...');
+
+            try {
+                const response = await fetch('/api/save-library', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ songs: libraryData })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    updateStatus('success', `✅ Exported ${result.total_songs} songs to ${result.filename}`);
+
+                    // Trigger download
+                    window.location.href = `/api/download-export/${result.filename}`;
+                } else {
+                    updateStatus('error', 'Failed to export: ' + result.error);
+                }
+
+            } catch (error) {
+                updateStatus('error', 'Export failed: ' + error.message);
+                console.error(error);
+            }
+        }
+
+        function updateStatus(type, message) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = `status ${type}`;
+            statusDiv.textContent = message;
+        }
+
+        function updateProgress(message) {
+            const progressDiv = document.getElementById('progress');
+            progressDiv.textContent = message;
+        }
+    </script>
+</body>
+</html>

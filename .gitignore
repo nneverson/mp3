@@ -1,0 +1,30 @@
+# Environment variables
+.env
+*.p8
+developer_token.txt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+
+# Exports and Downloads
+exports/
+downloads/
+*.json
+*.mp3
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
